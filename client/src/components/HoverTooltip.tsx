@@ -84,7 +84,13 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({ hover }) => {
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs font-bold text-sky-300">{hover.code}</span>
             <span className="text-[8.5px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-              {hover.tier === 1 ? 'Major Hub' : hover.tier === 2 ? 'Junction' : 'Station'}
+              {hover.tier === 1
+                ? 'Mega Hub'
+                : hover.tier === 2
+                ? 'Major Jn'
+                : hover.tier === 3
+                ? 'Medium Stn'
+                : 'Small Halt'}
             </span>
           </div>
           <div className="text-[11px] font-medium text-white mt-0.5 truncate">{hover.name}</div>

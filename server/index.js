@@ -4,6 +4,8 @@ import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import { INDIA_GEOJSON, findStateAt } from './geo.js';
+import { connectMongo, getMongoStatus } from './db/connection.js';
+import { ActiveTrainModel, StationModel } from './db/models.js';
 import {
   getCachedLiveMap,
   getQuotaStatus,
@@ -112,6 +114,7 @@ app.get('/api/health', (_req, res) => {
     service: 'Rail3D India API',
     provider: 'railradar',
     configured: isConfigured(),
+    mongo: getMongoStatus(),
     states: INDIA_GEOJSON.features.length,
     quota: getQuotaStatus(),
   });
@@ -121,6 +124,7 @@ app.get('/api/config/status', (_req, res) => {
   res.json({
     provider: 'railradar',
     configured: isConfigured(),
+    mongo: getMongoStatus(),
     baseUrl: process.env.RAILRADAR_BASE_URL || 'https://api.railradar.in/v1',
     docsUrl: 'https://railradar.in/docs',
     quota: getQuotaStatus(),
@@ -278,10 +282,109 @@ app.get('/api/trains/saved', (_req, res) => {
   res.json({ count: trains.length, trains });
 });
 
-app.get('/api/local/stations', (req, res) => {
+// Google Maps-style Geospatial Viewport Station Query (backed by MongoDB 2dsphere index!)
+app.get('/api/map/stations', async (req, res) => {
+  const minLon = Number(req.query.minLon ?? 67.5);
+  const minLat = Number(req.query.minLat ?? 6.5);
+  const maxLon = Number(req.query.maxLon ?? 98.0);
+  const maxLat = Number(req.query.maxLat ?? 37.5);
+  const maxTier = Math.min(4, Math.max(1, Number(req.query.maxTier ?? 2)));
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 80)));
+
+  if (!getMongoStatus().connected) {
+    return res.json({ count: 0, stations: [], source: 'offline-fallback' });
+  }
+
+  try {
+    const docs = await StationModel.find(
+      {
+        tier: { $lte: maxTier },
+        lat: { $gte: minLat, $lte: maxLat },
+        lon: { $gte: minLon, $lte: maxLon },
+      },
+      { _id: 0, code: 1, name: 1, state: 1, tier: 1, category: 1, lon: 1, lat: 1 }
+    )
+      .sort({ tier: 1, code: 1 })
+      .limit(limit)
+      .lean();
+
+    res.json({
+      count: docs.length,
+      stations: docs,
+      source: 'mongodb',
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/map/stations/stats', async (_req, res) => {
+  if (!getMongoStatus().connected) {
+    return res.json({ connected: false, total: 0, byCategory: {} });
+  }
+  try {
+    const rows = await StationModel.aggregate([
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+    ]);
+    const byCategory = {};
+    let total = 0;
+    for (const r of rows) {
+      byCategory[r._id] = r.count;
+      total += r.count;
+    }
+    res.json({
+      connected: true,
+      dbName: getMongoStatus().dbName,
+      total,
+      byCategory,
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/local/stations', async (req, res) => {
   const q = String(req.query.q || '').trim();
-  const stations = searchLocalStations(q, 12);
-  res.json({ count: stations.length, stations, fromCache: true });
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit || 12)));
+
+  // Query MongoDB Atlas first (0 RailRadar API cost, ALL 8,697 Indian stations with exact coords!)
+  if (getMongoStatus().connected && q.length >= 1) {
+    try {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      const docs = await StationModel.find(
+        { $or: [{ code: regex }, { name: regex }] },
+        { _id: 0, code: 1, name: 1, state: 1, zone: 1, lat: 1, lon: 1, tier: 1, category: 1 }
+      )
+        .sort({ tier: 1, code: 1 })
+        .limit(limit * 3)
+        .lean();
+
+      const ql = q.toLowerCase();
+      docs.sort((a, b) => {
+        const ac = a.code.toLowerCase();
+        const bc = b.code.toLowerCase();
+        const an = a.name.toLowerCase();
+        const bn = b.name.toLowerCase();
+        const as = ac === ql ? 0 : ac.startsWith(ql) ? 1 : an.startsWith(ql) ? 2 : 3;
+        const bs = bc === ql ? 0 : bc.startsWith(ql) ? 1 : bn.startsWith(ql) ? 2 : 3;
+        return as - bs || a.tier - b.tier;
+      });
+
+      const stations = docs.slice(0, limit).map((d) => ({
+        ...d,
+        city: d.name,
+        cached: true,
+        source: 'mongodb',
+      }));
+      return res.json({ count: stations.length, stations, fromCache: true, source: 'mongodb' });
+    } catch {
+      // Fall through cleanly to local in-memory index
+    }
+  }
+
+  const stations = searchLocalStations(q, limit);
+  res.json({ count: stations.length, stations, fromCache: true, source: 'local-index' });
 });
 
 app.get('/api/local/trains', (req, res) => {
@@ -546,10 +649,28 @@ app.get('/api/geo/state', (req, res) => {
   res.json({ lon, lat, state: findStateAt(lon, lat) });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
+  const mongoOk = await connectMongo();
   const q = getQuotaStatus();
-  const status = isConfigured()
-    ? `CONNECTED (Quota: ${q.usedThisMonth}/${q.monthlyLimit} used, ${q.cachedRoutesCount} routes cached on disk)`
-    : 'KEY MISSING (add RAILRADAR_API_KEY to server/.env)';
-  console.log(`Rail3D India API listening on http://localhost:${PORT} — RailRadar: ${status}`);
+  const rrStatus = isConfigured()
+    ? `CONNECTED (Quota: ${q.usedThisMonth}/${q.monthlyLimit} used, ${q.cachedRoutesCount} routes cached)`
+    : 'KEY MISSING';
+  const dbStatus = mongoOk
+    ? `CONNECTED (${getMongoStatus().dbName})`
+    : `OFFLINE (${getMongoStatus().error || 'fallback active'})`;
+  console.log(`Rail3D India API on http://localhost:${PORT} | MongoDB: ${dbStatus} | RailRadar: ${rrStatus}`);
+
+  // Refresh active fleet snapshot from MongoDB Atlas once connected
+  if (mongoOk) {
+    try {
+      const dbFleet = await ActiveTrainModel.find({}, { _id: 0 }).sort({ priority: -1, distanceKm: -1 }).lean();
+      if (dbFleet.length > 0) {
+        ACTIVE_FLEET.length = 0;
+        ACTIVE_FLEET.push(...dbFleet);
+        activeSnapshot.expiresAt = 0;
+      }
+    } catch {
+      // Keep local fleet JSON fallback
+    }
+  }
 });
