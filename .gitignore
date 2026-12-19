@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+server/.env
+server/data/railradar_cache.json
+server/data/railradar_quota.json
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
