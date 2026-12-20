@@ -29,7 +29,8 @@ function shortenStationName(name: string): string {
     .replace(/\s+Junction$/i, ' Jn')
     .replace(/\s+Terminus$/i, ' Term')
     .replace(/\s+Cantonment$/i, ' Cantt')
-    .replace(/\s+Central$/i, ' Ctrl');
+    .replace(/\s+Central$/i, ' Ctrl')
+    .replace(/^Kolkata\s+/i, '');
 }
 
 export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
@@ -45,7 +46,6 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
   const tier3PtsRef = useRef<THREE.PointsMaterial>(null);
 
   const [visibleLabels, setVisibleLabels] = useState<IndexedStation[]>([]);
-  const [altLevel, setAltLevel] = useState<number>(30);
   const lastCheckRef = useRef(0);
   const lastMongoQueryRef = useRef<string>('');
   const mongoStationsRef = useRef<IndexedStation[]>([]);
@@ -77,7 +77,8 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
     return { trunkGeom: tG, branchGeom: bG };
   }, [edges]);
 
-  // Index stations & split into 3-tier GPU Points geometries (1=Hub, 2=City/Metro, 3=Local/Halt)
+  // Index ALL 8,697 stations (Tier 1, 2, AND 3!) so zooming anywhere immediately reveals real names
+  // even before the background MongoDB bbox sync completes
   const { indexedStations, tier1Geom, tier2Geom, tier3Geom } = useMemo(() => {
     const t1: number[] = [];
     const t2: number[] = [];
@@ -93,9 +94,7 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
       else if (tier === 2) t2.push(x, y + 0.01, z);
       else t3.push(x, y, z);
 
-      if (tier <= 2) {
-        list.push({ code, name, state, tier, x, y: y + 0.03, z });
-      }
+      list.push({ code, name, state, tier, x, y: y + 0.03, z });
     }
 
     const mkPts = (arr: number[]) => {
@@ -112,7 +111,7 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
     };
   }, [stations]);
 
-  // Query MongoDB Atlas for exact viewport stations when zoomed in close (small/medium halts!)
+  // Background sync with MongoDB Atlas for any newly enriched/promoted stations in the zoomed viewport
   const fetchViewportStations = (hitX: number, hitZ: number, radiusWorld: number, maxTier: number) => {
     const [minLon, maxLat] = worldToLonLat(hitX - radiusWorld, hitZ - radiusWorld);
     const [maxLon, minLat] = worldToLonLat(hitX + radiusWorld, hitZ + radiusWorld);
@@ -121,7 +120,7 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
     lastMongoQueryRef.current = bucketKey;
 
     fetch(
-      `/api/map/stations?minLon=${minLon.toFixed(3)}&minLat=${minLat.toFixed(3)}&maxLon=${maxLon.toFixed(3)}&maxLat=${maxLat.toFixed(3)}&maxTier=${maxTier}&limit=90`
+      `/api/map/stations?minLon=${minLon.toFixed(3)}&minLat=${minLat.toFixed(3)}&maxLon=${maxLon.toFixed(3)}&maxLat=${maxLat.toFixed(3)}&maxTier=${maxTier}&limit=200`
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -142,73 +141,76 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
         );
       })
       .catch(() => {
-        // Silently keep local station index if offline
+        // Silently keep local 8,697-station index
       });
   };
 
   useFrame(() => {
     camera.getWorldDirection(camTargetDir);
-    const alt = Math.max(0.5, camera.position.y);
+    const ray = new THREE.Ray(camera.position, camTargetDir);
+    const hitPt = ray.intersectPlane(groundPlane, camHit) || new THREE.Vector3(0, NET_Y, 0);
+    // True zoom distance to focused ground point (accurate even when tilted low!)
+    const zoomDist = Math.max(1.2, camera.position.distanceTo(hitPt));
     const baseDim = dimmed ? 0.36 : 1.0;
 
-    // Smooth Google Maps-style zoom fade for network lines & station dot tiers
+    // Smooth Google Maps-style zoom fade for network lines & station dots
     if (trunkMatRef.current) {
-      trunkMatRef.current.opacity = THREE.MathUtils.clamp(0.46 + (34 - alt) * 0.006, 0.25, 0.74) * baseDim;
+      trunkMatRef.current.opacity = THREE.MathUtils.clamp(0.45 + (42 - zoomDist) * 0.006, 0.25, 0.78) * baseDim;
     }
     if (branchMatRef.current) {
-      branchMatRef.current.opacity = THREE.MathUtils.clamp((26 - alt) / 22, 0.14, 0.45) * baseDim;
+      branchMatRef.current.opacity = THREE.MathUtils.clamp((36 - zoomDist) / 26, 0.14, 0.48) * baseDim;
     }
     if (tier2PtsRef.current) {
-      tier2PtsRef.current.opacity = THREE.MathUtils.clamp((26 - alt) / 10, 0.14, 0.88) * baseDim;
+      tier2PtsRef.current.opacity = THREE.MathUtils.clamp((38 - zoomDist) / 14, 0.22, 0.9) * baseDim;
     }
     if (tier3PtsRef.current) {
-      tier3PtsRef.current.opacity = THREE.MathUtils.clamp((13 - alt) / 5.5, 0.0, 0.72) * baseDim;
+      tier3PtsRef.current.opacity = THREE.MathUtils.clamp((19 - zoomDist) / 7, 0.0, 0.78) * baseDim;
     }
 
     const now = performance.now();
-    if (now - lastCheckRef.current < 180) return;
+    if (now - lastCheckRef.current < 160) return;
     lastCheckRef.current = now;
-    setAltLevel(alt);
 
-    const ray = new THREE.Ray(camera.position, camTargetDir);
-    const hitPt = ray.intersectPlane(groundPlane, camHit) || camera.position;
+    // 3-Tier Google Maps-style Zoom Hierarchy (generous visibility, crisp spacing!):
+    //   Low zoom  (India view, dist >= 25)  -> Tier 1 zonal hubs (Delhi, Mumbai, Howrah, Guwahati, Dibrugarh)
+    //   Med zoom  (city view, dist 12..25)  -> Tier 1 + Tier 2 metro stations (Kolkata -> Sealdah, Chitpur, Shalimar)
+    //   High zoom (local view, dist < 12)   -> ALL Tier 1 + 2 + 3 local/village stations (Chabua, Margherita, etc.)
+    const maxTier = zoomDist < 12 ? 3 : zoomDist < 25 ? 2 : 1;
+    const maxRadius = zoomDist < 5 ? 5.5 : zoomDist < 12 ? 9.5 : zoomDist < 25 ? 18 : 50;
+    const maxLabels = dimmed ? 12 : zoomDist < 6 ? 110 : zoomDist < 12 ? 85 : zoomDist < 25 ? 60 : 42;
+    const minSpacing =
+      zoomDist < 4.5 ? 0.14 : zoomDist < 8 ? 0.3 : zoomDist < 12 ? 0.45 : zoomDist < 25 ? 0.85 : 1.3;
+    const minSpacingSq = minSpacing * minSpacing;
 
-    // 3-Tier Google Maps-style Zoom Hierarchy:
-    //   Low zoom (India view, alt >= 19)  -> Tier 1 zonal hubs (Delhi, Mumbai, Howrah, Guwahati, Dibrugarh)
-    //   Med zoom (city view, alt 9..19)   -> Tier 2 metro stations (Kolkata -> Sealdah, Chitpur, Shalimar)
-    //   High zoom (local view, alt < 9)   -> Tier 3 halt/village stations (Chabua, Margherita, etc.)
-    const maxTier = alt < 9 ? 3 : alt < 19 ? 2 : 1;
-    const maxRadius = alt < 5.5 ? 4.8 : alt < 10 ? 7.5 : alt < 19 ? 15 : 44;
-    const maxLabels = dimmed ? 8 : alt < 6 ? 26 : alt < 11 ? 22 : alt < 19 ? 18 : 16;
-    const minSpacingSq =
-      alt < 5.5 ? 0.48 * 0.48 : alt < 10 ? 0.95 * 0.95 : alt < 19 ? 1.65 * 1.65 : 2.8 * 2.8;
-
-    // Fetch exact viewport Tier-2/Tier-3 stations from MongoDB Atlas when zoomed into city/local view
-    if (alt < 12 && !dimmed) {
-      fetchViewportStations(hitPt.x, hitPt.z, maxRadius + 1.5, maxTier);
+    if (zoomDist < 14 && !dimmed) {
+      fetchViewportStations(hitPt.x, hitPt.z, maxRadius + 2, maxTier);
     }
 
-    const poolMap = new Map<string, IndexedStation>();
-    for (let i = 0; i < indexedStations.length; i++) {
-      const s = indexedStations[i];
-      if (s.tier <= Math.min(2, maxTier)) poolMap.set(s.code, s);
-    }
-    if (alt < 12) {
+    // Fast filter directly over ALL 8,697 stations + overlay any fresher MongoDB entries
+    const candidates: { s: IndexedStation; score: number }[] = [];
+    const seen = new Set<string>();
+
+    if (zoomDist < 14 && mongoStationsRef.current.length > 0) {
       for (let i = 0; i < mongoStationsRef.current.length; i++) {
         const s = mongoStationsRef.current[i];
-        if (s.tier <= maxTier) poolMap.set(s.code, s);
+        if (s.tier > maxTier) continue;
+        const dist = Math.hypot(s.x - hitPt.x, s.z - hitPt.z);
+        if (dist > maxRadius) continue;
+        seen.add(s.code);
+        candidates.push({ s, score: s.tier * 4.0 + dist * 0.65 });
       }
     }
 
-    const candidates: { s: IndexedStation; score: number }[] = [];
-    for (const s of poolMap.values()) {
+    for (let i = 0; i < indexedStations.length; i++) {
+      const s = indexedStations[i];
+      if (s.tier > maxTier || seen.has(s.code)) continue;
       const dist = Math.hypot(s.x - hitPt.x, s.z - hitPt.z);
       if (dist > maxRadius && s.tier > 1) continue;
-      candidates.push({ s, score: s.tier * 5.2 + dist * 0.72 });
+      candidates.push({ s, score: s.tier * 4.0 + dist * 0.65 });
     }
     candidates.sort((a, b) => a.score - b.score);
 
-    // Greedy non-overlapping spatial decluttering (clean Google Maps labels!)
+    // Non-overlapping spatial decluttering so labels stay crisp and legible
     const chosen: IndexedStation[] = [];
     for (let i = 0; i < candidates.length && chosen.length < maxLabels; i++) {
       const cand = candidates[i].s;
@@ -225,9 +227,6 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
 
     setVisibleLabels(chosen);
   });
-
-  // Switch cleanly from compact codes (high altitude) to full readable station names (zoomed in, Google Maps style!)
-  const showFullNames = altLevel < 20;
 
   return (
     <group name="india-rail-network">
@@ -257,8 +256,8 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
       <points geometry={tier3Geom}>
         <pointsMaterial
           ref={tier3PtsRef}
-          color="#64748b"
-          size={0.08}
+          color="#94a3b8"
+          size={0.085}
           sizeAttenuation
           transparent
           opacity={0}
@@ -269,25 +268,25 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
         <pointsMaterial
           ref={tier2PtsRef}
           color="#93c5fd"
-          size={0.14}
+          size={0.145}
           sizeAttenuation
           transparent
-          opacity={0.45}
+          opacity={0.48}
           depthWrite={false}
         />
       </points>
       <points geometry={tier1Geom}>
         <pointsMaterial
-          color="#e2e8f0"
-          size={0.21}
+          color="#f8fafc"
+          size={0.22}
           sizeAttenuation
           transparent
-          opacity={dimmed ? 0.42 : 0.92}
+          opacity={dimmed ? 0.45 : 0.95}
           depthWrite={false}
         />
       </points>
 
-      {/* Google Maps-style Zoom-to-Reveal Station Name Labels */}
+      {/* Readable Google Maps-style Station Names at EVERY Zoom Level */}
       {visibleLabels.map((st) => (
         <Html
           key={st.code}
@@ -322,23 +321,19 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
             onMouseLeave={() => onHover?.(null)}
             className={`px-1.5 py-0.5 rounded whitespace-nowrap select-none cursor-default transition-colors ${
               st.tier === 1
-                ? 'bg-slate-950/78 text-slate-100 text-[9.5px] font-semibold tracking-wide border border-slate-700/60 hover:border-sky-400/70'
+                ? 'bg-slate-950/82 text-slate-50 text-[9.5px] font-semibold tracking-wide border border-slate-700/65 hover:border-sky-400/80 shadow'
                 : st.tier === 2
-                ? 'bg-slate-950/65 text-slate-200 text-[9px] font-medium border border-slate-800/50 hover:border-sky-400/50'
-                : st.tier === 3
-                ? 'text-sky-200/90 text-[8.5px] font-medium drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
-                : 'text-slate-300/85 text-[8px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
+                ? 'bg-slate-950/70 text-sky-100 text-[8.5px] font-medium border border-slate-800/60 hover:border-sky-400/60'
+                : 'bg-slate-950/55 text-slate-200 text-[8px] border border-slate-800/40'
             }`}
           >
             {st.tier === 1 ? (
               <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                <span>{showFullNames ? shortenStationName(st.name) : st.code}</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                <span>{shortenStationName(st.name)}</span>
               </span>
-            ) : showFullNames ? (
-              <span>{shortenStationName(st.name)}</span>
             ) : (
-              <span className="font-mono">{st.code}</span>
+              <span>{shortenStationName(st.name)}</span>
             )}
           </div>
         </Html>
