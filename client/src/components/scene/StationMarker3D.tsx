@@ -48,32 +48,33 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
     ? accentColor
     : '#38bdf8';
 
-  // Same compact scale for START & END as regular stations — distinguished by UNIQUE shape & color, NOT size!
-  const baseScale = isSelected || hovered ? 1.12 : isTerminal ? 1.0 : isMajor ? 0.94 : 0.78;
+  // Fixed world-space micro scale — zero overlapping, never looks like toys!
+  // From space: crisp tiny dots. Zoomed in: clean miniature architecture!
+  const baseScale = isSelected || hovered ? 1.18 : 1.0;
 
   useFrame(({ clock }) => {
     const dist = camera.position.distanceTo(worldPos);
 
     let targetVis = 1;
-    let modelScale = baseScale;
+    let visible = true;
 
     if (!isTerminal && !isSelected && !hovered) {
       if (role === 'next') {
-        targetVis = THREE.MathUtils.clamp((32 - dist) / 8, 0, 1);
-        modelScale = baseScale * THREE.MathUtils.clamp((36 - dist) / 14, 0.35, 1);
-      } else if (isMajor) {
         targetVis = THREE.MathUtils.clamp((22 - dist) / 6, 0, 1);
-        modelScale = baseScale * THREE.MathUtils.clamp((26 - dist) / 10, 0.2, 1);
+        visible = dist < 24;
+      } else if (isMajor) {
+        targetVis = THREE.MathUtils.clamp((14 - dist) / 4.5, 0, 1);
+        visible = dist < 17;
       } else {
-        targetVis = THREE.MathUtils.clamp((13 - dist) / 4, 0, 1);
-        modelScale = baseScale * THREE.MathUtils.clamp((15 - dist) / 6, 0.0, 1);
+        targetVis = THREE.MathUtils.clamp((7.5 - dist) / 2.5, 0, 1);
+        visible = dist < 9.5;
       }
     }
 
     if (groupRef.current) {
-      groupRef.current.visible = isTerminal || isSelected || hovered || modelScale > 0.08;
+      groupRef.current.visible = visible;
       groupRef.current.scale.setScalar(
-        THREE.MathUtils.lerp(groupRef.current.scale.x, Math.max(0.01, modelScale), 0.16)
+        THREE.MathUtils.lerp(groupRef.current.scale.x, baseScale, 0.16)
       );
     }
 
@@ -83,16 +84,16 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
     }
 
     if (pulseRef.current) {
-      const speed = isTerminal ? 2.1 : role === 'next' ? 2.8 : 1.7;
+      const speed = isTerminal ? 2.0 : 2.6;
       const wave = (clock.elapsedTime * speed) % (Math.PI * 2);
-      const s = 1 + ((Math.sin(wave) + 1) / 2) * (isTerminal ? 0.95 : 0.55);
+      const s = 1 + ((Math.sin(wave) + 1) / 2) * (isTerminal ? 0.75 : 0.45);
       pulseRef.current.scale.set(s, s, 1);
       const mat = pulseRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = (isTerminal ? 0.62 : 0.32) * (1.2 - (s - 1) * 0.65);
+      mat.opacity = (isTerminal ? 0.6 : 0.32) * (1.2 - (s - 1) * 0.65);
     }
   });
 
-  const showLabel = isTerminal || isSelected || hovered || labelOpacity > 0.06;
+  const showLabel = isTerminal || isSelected || hovered || labelOpacity > 0.08;
 
   return (
     <group
@@ -114,33 +115,37 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
         document.body.style.cursor = 'default';
       }}
     >
-      {/* Subtle compact ground pulse ring */}
-      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0]}>
-        <ringGeometry args={[0.17, 0.22, 28]} />
+      {/* Invisible modest click hitbox */}
+      <mesh visible={false}>
+        <sphereGeometry args={[0.1, 8, 8]} />
+        <meshBasicMaterial />
+      </mesh>
+
+      {/* Delicate ground pulse ring */}
+      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
+        <ringGeometry args={[0.068, 0.088, 24]} />
         <meshBasicMaterial color={beaconColor} transparent opacity={0.55} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* UNIQUE COMPACT ORIGIN (START): Circular pad + sleek emerald arched gate + diamond emblem */}
+      {/* UNIQUE MICRO ORIGIN (START): emerald circular pad + arched portal + tiny diamond */}
       {isOrigin && (
         <group>
-          <mesh position={[0, 0.025, 0]} receiveShadow>
-            <cylinderGeometry args={[0.18, 0.21, 0.05, 24]} />
+          <mesh position={[0, 0.01, 0]} receiveShadow>
+            <cylinderGeometry args={[0.068, 0.078, 0.02, 20]} />
             <meshStandardMaterial color="#0f172a" roughness={0.45} metalness={0.6} />
           </mesh>
-          {/* Thin emerald departure portal arch */}
-          <mesh position={[0, 0.11, 0]} rotation={[0, Math.PI / 2, 0]}>
-            <torusGeometry args={[0.14, 0.016, 10, 24, Math.PI]} />
+          <mesh position={[0, 0.042, 0]} rotation={[0, Math.PI / 2, 0]}>
+            <torusGeometry args={[0.052, 0.0065, 8, 20, Math.PI]} />
             <meshStandardMaterial
               color="#10b981"
               emissive="#10b981"
-              emissiveIntensity={1.1}
+              emissiveIntensity={1.2}
               metalness={0.6}
               roughness={0.25}
             />
           </mesh>
-          {/* Floating emerald diamond marker (compact height, unique silhouette) */}
-          <mesh position={[0, 0.26, 0]} rotation={[0, Math.PI / 4, 0]}>
-            <octahedronGeometry args={[0.072, 0]} />
+          <mesh position={[0, 0.098, 0]} rotation={[0, Math.PI / 4, 0]}>
+            <octahedronGeometry args={[0.028, 0]} />
             <meshStandardMaterial
               color="#34d399"
               emissive="#10b981"
@@ -148,40 +153,36 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
               toneMapped={false}
             />
           </mesh>
-          {/* Crisp LED rim on base */}
-          <mesh position={[0, 0.052, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.155, 0.178, 24]} />
+          <mesh position={[0, 0.022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.058, 0.068, 20]} />
             <meshBasicMaterial color="#34d399" />
           </mesh>
         </group>
       )}
 
-      {/* UNIQUE COMPACT DESTINATION (END): Octagonal pad + miniature heritage dome + square pin */}
+      {/* UNIQUE MICRO DESTINATION (END): octagonal pad + mini dome + tiny cube pin */}
       {isDest && (
         <group>
-          <mesh position={[0, 0.025, 0]} receiveShadow>
-            <cylinderGeometry args={[0.18, 0.21, 0.05, 8]} />
+          <mesh position={[0, 0.01, 0]} receiveShadow>
+            <cylinderGeometry args={[0.068, 0.078, 0.02, 8]} />
             <meshStandardMaterial color="#0f172a" roughness={0.45} metalness={0.6} />
           </mesh>
-          {/* Compact rose heritage semi-dome */}
-          <mesh position={[0, 0.05, 0]} castShadow>
-            <sphereGeometry args={[0.125, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <mesh position={[0, 0.02, 0]} castShadow>
+            <sphereGeometry args={[0.048, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
             <meshStandardMaterial
               color="#881337"
               emissive="#f43f5e"
-              emissiveIntensity={0.65}
+              emissiveIntensity={0.7}
               metalness={0.65}
               roughness={0.25}
             />
           </mesh>
-          {/* Glowing crown collar */}
-          <mesh position={[0, 0.052, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.145, 0.012, 8, 8]} />
+          <mesh position={[0, 0.022, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.055, 0.005, 6, 8]} />
             <meshBasicMaterial color="#fda4af" toneMapped={false} />
           </mesh>
-          {/* Compact rotated rose arrival pin */}
-          <mesh position={[0, 0.26, 0]} rotation={[Math.PI / 4, Math.PI / 4, 0]}>
-            <boxGeometry args={[0.082, 0.082, 0.082]} />
+          <mesh position={[0, 0.098, 0]} rotation={[Math.PI / 4, Math.PI / 4, 0]}>
+            <boxGeometry args={[0.03, 0.03, 0.03]} />
             <meshStandardMaterial
               color="#fb7185"
               emissive="#f43f5e"
@@ -192,36 +193,30 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
         </group>
       )}
 
-      {/* STANDARD COMPACT INTERMEDIATE STATION (reveals smoothly on zoom) */}
+      {/* MICRO INTERMEDIATE STATION (reveals smoothly on zoom, never overlaps!) */}
       {!isTerminal && (
         <group>
-          <mesh position={[0, 0.032, 0.09]} castShadow receiveShadow>
-            <boxGeometry args={[0.32, 0.064, 0.1]} />
+          <mesh position={[0, 0.012, 0.034]} castShadow receiveShadow>
+            <boxGeometry args={[0.12, 0.024, 0.038]} />
             <meshStandardMaterial color="#1e293b" roughness={0.65} metalness={0.35} />
           </mesh>
-          <mesh position={[0, 0.066, 0.044]}>
-            <boxGeometry args={[0.31, 0.01, 0.012]} />
+          <mesh position={[0, 0.025, 0.017]}>
+            <boxGeometry args={[0.115, 0.004, 0.005]} />
             <meshBasicMaterial color={beaconColor} />
           </mesh>
-          {[-0.1, 0.1].map((px) => (
-            <mesh key={px} position={[px, 0.11, 0.105]}>
-              <cylinderGeometry args={[0.01, 0.01, 0.09, 6]} />
-              <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.35} />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.16, 0.09]} castShadow>
-            <boxGeometry args={[0.3, 0.024, 0.13]} />
+          <mesh position={[0, 0.052, 0.034]} castShadow>
+            <boxGeometry args={[0.11, 0.009, 0.048]} />
             <meshStandardMaterial
               color="#0f172a"
               roughness={0.35}
               metalness={0.7}
               emissive={beaconColor}
-              emissiveIntensity={role === 'next' || isSelected || hovered ? 0.5 : 0.22}
+              emissiveIntensity={role === 'next' || isSelected || hovered ? 0.6 : 0.25}
             />
           </mesh>
           {(role === 'next' || isSelected) && (
-            <mesh position={[0, 0.26, 0]}>
-              <sphereGeometry args={[0.045, 10, 10]} />
+            <mesh position={[0, 0.092, 0]}>
+              <sphereGeometry args={[0.02, 8, 8]} />
               <meshStandardMaterial
                 color={beaconColor}
                 emissive={beaconColor}
@@ -233,10 +228,10 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
         </group>
       )}
 
-      {/* Floating Compact Badge (START/END always visible, same sleek compact size!) */}
+      {/* Ultra-compact floating badge (never bulky or overlapping!) */}
       {showLabel && (
         <Html
-          position={[0, isTerminal ? 0.44 : role === 'next' || isSelected ? 0.4 : 0.3, 0]}
+          position={[0, isTerminal ? 0.19 : 0.15, 0]}
           center
           style={{
             pointerEvents: 'none',
@@ -247,7 +242,7 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
         >
           {isTerminal ? (
             <div
-              className={`px-2 py-0.5 rounded-md border backdrop-blur-md whitespace-nowrap shadow-lg flex items-center gap-1 ${
+              className={`px-1.5 py-[1px] rounded border backdrop-blur-md whitespace-nowrap shadow flex items-center gap-1 ${
                 isOrigin
                   ? 'bg-emerald-950/92 border-emerald-400/75 text-emerald-100'
                   : 'bg-rose-950/92 border-rose-400/75 text-rose-100'
@@ -257,33 +252,28 @@ export const StationMarker3D: React.FC<StationMarker3DProps> = ({
                 className={`w-1.5 h-1.5 shrink-0 ${
                   isOrigin ? 'rotate-45 rounded-[1px]' : 'rounded-full'
                 }`}
-                style={{ backgroundColor: beaconColor, boxShadow: `0 0 6px ${beaconColor}` }}
+                style={{ backgroundColor: beaconColor }}
               />
-              <span className="text-[8px] font-bold uppercase tracking-wider opacity-90">
-                {isOrigin ? 'START' : 'END'}
+              <span className="text-[7px] font-bold uppercase tracking-wider">
+                {isOrigin ? 'S' : 'E'}
               </span>
-              <span className="font-mono text-[10px] font-bold text-white">{stop.code}</span>
+              <span className="font-mono text-[8.5px] font-bold text-white">{stop.code}</span>
             </div>
           ) : (
             <div
-              className={`px-1.5 py-0.5 rounded border backdrop-blur-md whitespace-nowrap shadow flex items-center gap-1 ${
+              className={`px-1 py-[1px] rounded border backdrop-blur-md whitespace-nowrap flex items-center gap-1 ${
                 role === 'next'
                   ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
                   : isSelected || hovered
                   ? 'bg-slate-900/95 border-sky-400/80 text-sky-100'
-                  : 'bg-slate-950/82 border-slate-700/60 text-slate-200'
+                  : 'bg-slate-950/78 border-slate-700/55 text-slate-200'
               }`}
             >
               <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
+                className="w-1 h-1 rounded-full shrink-0"
                 style={{ backgroundColor: beaconColor }}
               />
-              <span className="font-mono text-[9.5px] font-semibold">{stop.code}</span>
-              {(isSelected || hovered || role === 'next') && (
-                <span className="text-[8.5px] text-slate-300 max-w-[90px] truncate">
-                  {stop.city}
-                </span>
-              )}
+              <span className="font-mono text-[8px] font-medium">{stop.code}</span>
             </div>
           )}
         </Html>

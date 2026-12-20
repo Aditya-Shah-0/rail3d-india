@@ -11,20 +11,21 @@ interface ActiveTrainsLayer3DProps {
   onSelectTrain: (trainNumber: string) => void;
 }
 
-const TRAIN_Y = MAP_BASE_HEIGHT + ROUTE_STATE_LIFT + 0.085;
+const TRAIN_Y = MAP_BASE_HEIGHT + ROUTE_STATE_LIFT + 0.052;
 
-// Shared lightweight precision bullet geometry (reused by all active trains!)
-const sharedHullGeom = new THREE.BoxGeometry(0.11, 0.068, 0.34);
-const sharedNoseGeom = new THREE.ConeGeometry(0.056, 0.14, 8);
+// True fixed world-space micro-scale bullet train (small from space, crisp & big when zoomed in!)
+const sharedHullGeom = new THREE.BoxGeometry(0.042, 0.026, 0.135);
+const sharedNoseGeom = new THREE.ConeGeometry(0.021, 0.056, 8);
 sharedNoseGeom.rotateX(Math.PI / 2);
-const sharedStripeGeom = new THREE.BoxGeometry(0.114, 0.015, 0.342);
-const sharedVisorGeom = new THREE.BoxGeometry(0.092, 0.022, 0.08);
-const sharedHitGeom = new THREE.BoxGeometry(0.32, 0.24, 0.52);
+const sharedStripeGeom = new THREE.BoxGeometry(0.044, 0.006, 0.136);
+const sharedVisorGeom = new THREE.BoxGeometry(0.034, 0.009, 0.032);
+// Generous invisible hitbox so tiny trains stay effortless to hover/click even from space view
+const sharedHitGeom = new THREE.BoxGeometry(0.24, 0.18, 0.34);
 
 const sharedHullMat = new THREE.MeshStandardMaterial({
-  color: '#dce4ee',
+  color: '#e2e8f0',
   metalness: 0.65,
-  roughness: 0.25,
+  roughness: 0.24,
 });
 const sharedVisorMat = new THREE.MeshStandardMaterial({
   color: '#020617',
@@ -42,7 +43,6 @@ const sharedHitMat = new THREE.MeshBasicMaterial({
 interface TrainRunner {
   item: ActiveTrainItem;
   curve: THREE.CatmullRomCurve3;
-  curveLen: number;
   baseProgress: number;
   worldRatePerSec: number;
   linePts: [number, number, number][];
@@ -70,16 +70,14 @@ export const ActiveTrainsLayer3D: React.FC<ActiveTrainsLayer3DProps> = ({
           return new THREE.Vector3(x, TRAIN_Y, z);
         });
         const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.35);
-        const curveLen = Math.max(0.5, curve.getLength());
-        // Subtle live visual glide (~10x faster than real life so movement feels alive immediately)
-        const durationSec = Math.max(90, item.durationMin * 0.45);
+        // Subtle continuous forward glide along the actual track
+        const durationSec = Math.max(120, item.durationMin * 0.65);
         return {
           item,
           curve,
-          curveLen,
           baseProgress: item.progress,
           worldRatePerSec: 1 / durationSec,
-          linePts: pts.map((p) => [p.x, p.y - 0.02, p.z] as [number, number, number]),
+          linePts: pts.map((p) => [p.x, p.y - 0.015, p.z] as [number, number, number]),
         };
       });
   }, [trains]);
@@ -109,12 +107,12 @@ export const ActiveTrainsLayer3D: React.FC<ActiveTrainsLayer3DProps> = ({
 
   return (
     <group name="all-active-trains">
-      {/* Highlight the hovered train's full route corridor cleanly */}
+      {/* Subtle highlighted corridor when hovering an active train */}
       {hoveredRunner && (
         <Line
           points={hoveredRunner.linePts}
           color={hoveredRunner.item.source === 'railradar' ? '#22d3ee' : '#f97316'}
-          lineWidth={2.4}
+          lineWidth={1.8}
           transparent
           opacity={0.85}
         />
@@ -124,7 +122,8 @@ export const ActiveTrainsLayer3D: React.FC<ActiveTrainsLayer3DProps> = ({
         const isHovered = hoveredNum === r.item.number;
         const isLive = r.item.source === 'railradar';
         const stripeColor = isLive ? '#22d3ee' : '#f97316';
-        const scale = isHovered ? 1.45 : 1.0;
+        // Only slight emphasis on hover — preserves real-world satellite scale illusion
+        const scale = isHovered ? 1.25 : 1.0;
 
         return (
           <group
@@ -134,7 +133,7 @@ export const ActiveTrainsLayer3D: React.FC<ActiveTrainsLayer3DProps> = ({
             }}
             scale={[scale, scale, scale]}
           >
-            {/* Invisible generous pointer hitbox for effortless hovering */}
+            {/* Invisible generous pointer hitbox */}
             <mesh
               geometry={sharedHitGeom}
               material={sharedHitMat}
@@ -160,39 +159,43 @@ export const ActiveTrainsLayer3D: React.FC<ActiveTrainsLayer3DProps> = ({
               }}
             />
 
-            {/* Sleek pearl-silver miniature Vande Bharat body */}
+            {/* Tiny crisp glowing dot visible from full-India space view */}
+            <mesh position={[0, 0.022, 0]}>
+              <sphereGeometry args={[isHovered ? 0.048 : 0.036, 8, 8]} />
+              <meshBasicMaterial color={stripeColor} toneMapped={false} />
+            </mesh>
+
+            {/* True micro-scale pearl-silver bullet train body */}
             <mesh geometry={sharedHullGeom} material={sharedHullMat} castShadow />
 
-            {/* Aerodynamic nose cone */}
-            <mesh geometry={sharedNoseGeom} material={sharedHullMat} position={[0, -0.004, 0.24]} />
+            {/* Tapered aerodynamic nose cone */}
+            <mesh geometry={sharedNoseGeom} material={sharedHullMat} position={[0, -0.002, 0.094]} />
 
-            {/* Saffron (active fleet) or Cyan (RailRadar live verified) accent stripe */}
-            <mesh geometry={sharedStripeGeom} position={[0, -0.015, 0]}>
+            {/* Signature saffron (active) or cyan (RailRadar Live GPS) accent stripe */}
+            <mesh geometry={sharedStripeGeom} position={[0, -0.005, 0]}>
               <meshStandardMaterial
                 color={stripeColor}
                 emissive={stripeColor}
-                emissiveIntensity={isHovered ? 1.4 : isLive ? 0.9 : 0.45}
+                emissiveIntensity={isHovered ? 1.5 : isLive ? 1.0 : 0.65}
               />
             </mesh>
 
             {/* Flush smoked cockpit visor */}
-            <mesh geometry={sharedVisorGeom} material={sharedVisorMat} position={[0, 0.016, 0.145]} />
+            <mesh geometry={sharedVisorGeom} material={sharedVisorMat} position={[0, 0.006, 0.056]} />
 
-            {/* Single crisp headlamp beacon */}
-            <mesh position={[0, -0.005, 0.295]} material={sharedHeadlampMat}>
-              <sphereGeometry args={[0.014, 6, 6]} />
+            {/* Tiny headlamp & ruby tail light */}
+            <mesh position={[0, -0.002, 0.118]} material={sharedHeadlampMat}>
+              <sphereGeometry args={[0.006, 6, 6]} />
             </mesh>
-
-            {/* Tiny glowing ruby tail dot */}
-            <mesh position={[0, 0, -0.174]}>
-              <sphereGeometry args={[0.013, 6, 6]} />
+            <mesh position={[0, 0, -0.069]}>
+              <sphereGeometry args={[0.0055, 6, 6]} />
               <meshBasicMaterial color="#ff2d55" toneMapped={false} />
             </mesh>
 
-            {/* Subtle hover beacon halo */}
+            {/* Subtle hover locator ring */}
             {isHovered && (
-              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.032, 0]}>
-                <ringGeometry args={[0.2, 0.26, 24]} />
+              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.012, 0]}>
+                <ringGeometry args={[0.095, 0.125, 24]} />
                 <meshBasicMaterial color={stripeColor} transparent opacity={0.85} side={THREE.DoubleSide} />
               </mesh>
             )}

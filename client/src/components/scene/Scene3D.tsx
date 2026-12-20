@@ -103,8 +103,8 @@ const CameraController: React.FC<CameraControllerProps> = ({
       animating.current = true;
     } else if (cameraMode === 'station' && selectedStation) {
       const [x, z] = lonLatToWorld(selectedStation.lon, selectedStation.lat);
-      desiredTarget.current.set(x, 0.7, z);
-      desiredPos.current.set(x + 2.0, 3.0, z + 2.8);
+      desiredTarget.current.set(x, 0.9, z);
+      desiredPos.current.set(x + 0.7, 1.45, z + 1.0);
       animating.current = true;
     } else if (cameraMode === 'follow' || cameraMode === 'free') {
       animating.current = false;
@@ -119,7 +119,7 @@ const CameraController: React.FC<CameraControllerProps> = ({
     if (cameraMode === 'follow') {
       const p = trainPosRef.current;
       desiredTarget.current.set(p.x, p.y, p.z);
-      desiredPos.current.set(p.x + 1.2, p.y + 3.2, p.z + 3.9);
+      desiredPos.current.set(p.x + 0.45, p.y + 0.95, p.z + 1.25);
       camera.position.lerp(desiredPos.current, dt * 3.0);
       controls.target.lerp(desiredTarget.current, dt * 4.5);
       controls.update();
@@ -149,7 +149,7 @@ const CameraController: React.FC<CameraControllerProps> = ({
       rotateSpeed={0.95}
       zoomSpeed={1.05}
       panSpeed={1.15}
-      minDistance={1.4}
+      minDistance={0.55}
       maxDistance={68}
       minPolarAngle={0.02}
       maxPolarAngle={Math.PI / 2 - 0.02}

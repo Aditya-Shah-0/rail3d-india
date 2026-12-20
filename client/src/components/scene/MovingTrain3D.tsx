@@ -10,18 +10,18 @@ interface MovingTrain3DProps {
   trainPosRef: React.MutableRefObject<THREE.Vector3>;
   /** Number of intermediate sleeper coaches between lead & tail motor cars */
   coachCount?: number;
-  /** Uniform scale factor (default 1.0 = sleek compact miniature) */
+  /** Fixed world-space scale (small from space, naturally big when zoomed in!) */
   scale?: number;
   onHover?: (hovered: boolean, clientX: number, clientY: number) => void;
   onClick?: () => void;
 }
 
-// Precision-proportioned miniature Vande Bharat Sleeper EMU dimensions
-const CAR_LENGTH = 0.255;
-const CAR_GAP = 0.022;
+// Precision true-scale miniature Vande Bharat Sleeper EMU dimensions (~55% smaller!)
+const CAR_LENGTH = 0.112;
+const CAR_GAP = 0.009;
 const CAR_SPACING = CAR_LENGTH + CAR_GAP;
-const BODY_W = 0.118;
-const BODY_H = 0.088;
+const BODY_W = 0.046;
+const BODY_H = 0.036;
 
 const SAFFRON_PRIMARY = '#f97316';
 const PEARL_BODY = '#dce4ee';
@@ -30,30 +30,26 @@ const GLASS_TINT = '#090e1a';
 const AC_ROOF = '#2b394e';
 
 /**
- * Builds a sleek, aerodynamic bullet-nose cab cap for the Vande Bharat Sleeper.
- * Oriented pointing along +Z (for lead car); rotate Y=PI for tail car.
+ * Sleek aerodynamic bullet-nose cab cap for the Vande Bharat Sleeper.
  */
 function buildNoseGeometry(): THREE.BufferGeometry {
-  // Lofted cross-section taper from car body (z=0) to sharp rounded bullet tip (z=0.145)
   const slices = 10;
   const ringSegs = 12;
-  const length = 0.145;
+  const length = 0.062;
   const positions: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= slices; i++) {
     const t = i / slices;
     const z = t * length;
-    // Smooth aerodynamic curve: fast taper at front, smooth merge at cab
     const wScale = Math.pow(1 - t, 0.56);
     const hScale = Math.pow(1 - t, 0.62);
-    const dropY = -t * t * 0.024; // slight downward rake like real Vande Bharat nose
+    const dropY = -t * t * 0.01;
     const hw = (BODY_W / 2) * wScale;
     const hh = (BODY_H / 2) * hScale;
 
     for (let j = 0; j < ringSegs; j++) {
       const a = (j / ringSegs) * Math.PI * 2;
-      // Slightly squared superellipse cross-section for modern EMU styling
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       const x = Math.sign(ca) * Math.pow(Math.abs(ca), 0.72) * hw;
@@ -89,13 +85,12 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
   onHover,
   onClick,
 }) => {
-  const totalCars = coachCount + 2; // Lead EMU + sleeper coaches + Tail EMU
+  const totalCars = coachCount + 2;
   const carRefs = useRef<(THREE.Group | null)[]>([]);
   const pulseRingRef = useRef<THREE.Mesh>(null);
   const curveLength = useMemo(() => curve.getLength(), [curve]);
   const noseGeom = useMemo(() => buildNoseGeometry(), []);
 
-  // Use Vande Bharat Sleeper saffron-orange signature livery paired subtly with train route color
   const accentColor = SAFFRON_PRIMARY;
   const glowColor = trainColor || SAFFRON_PRIMARY;
 
@@ -105,18 +100,17 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
 
   useFrame(({ clock }) => {
     const p = Math.max(0, Math.min(1, progressRef.current));
-    const du = curveLength > 0 ? (CAR_SPACING * scale) / curveLength : 0.012;
+    const du = curveLength > 0 ? (CAR_SPACING * scale) / curveLength : 0.006;
 
     for (let i = 0; i < totalCars; i++) {
       const grp = carRefs.current[i];
       if (!grp) continue;
-      // Place lead cab exactly at progress p, trailing coaches seamlessly behind
       const u = Math.max(0.0005, Math.min(0.9995, p - i * du));
       curve.getPointAt(u, tmpPos);
       curve.getTangentAt(u, tmpTan);
 
       grp.position.copy(tmpPos);
-      grp.position.y += 0.036 * scale;
+      grp.position.y += 0.018 * scale;
       tmpLook.copy(grp.position).add(tmpTan);
       grp.lookAt(tmpLook);
 
@@ -127,15 +121,15 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
 
     if (pulseRingRef.current) {
       const t = (clock.elapsedTime * 0.9) % 1;
-      const s = 0.65 + t * 1.15;
+      const s = 0.6 + t * 1.1;
       pulseRingRef.current.scale.set(s, s, 1);
       pulseRingRef.current.position.set(
         trainPosRef.current.x,
-        trainPosRef.current.y - 0.025 * scale,
+        trainPosRef.current.y - 0.012 * scale,
         trainPosRef.current.z
       );
       const mat = pulseRingRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = (1 - t) * 0.38;
+      mat.opacity = (1 - t) * 0.42;
     }
   });
 
@@ -166,10 +160,10 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
 
   return (
     <group name="vande-bharat-sleeper-train" {...bindPointer}>
-      {/* Subtle thin locator ring beneath lead cab */}
+      {/* Delicate fixed-scale ground locator ring */}
       <mesh ref={pulseRingRef} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.16 * scale, 0.19 * scale, 28]} />
-        <meshBasicMaterial color={glowColor} transparent opacity={0.35} side={THREE.DoubleSide} />
+        <ringGeometry args={[0.075 * scale, 0.09 * scale, 28]} />
+        <meshBasicMaterial color={glowColor} transparent opacity={0.4} side={THREE.DoubleSide} />
       </mesh>
 
       {Array.from({ length: totalCars }).map((_, idx) => {
@@ -186,43 +180,39 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
             }}
             scale={[scale, scale, scale]}
           >
-            {/* Dark recessed underbody skirt & bogie frame */}
-            <mesh position={[0, 0.016, 0]} castShadow>
-              <boxGeometry args={[BODY_W * 0.9, 0.022, CAR_LENGTH * 0.94]} />
+            {/* Dark recessed underbody skirt */}
+            <mesh position={[0, 0.007, 0]} castShadow>
+              <boxGeometry args={[BODY_W * 0.9, 0.009, CAR_LENGTH * 0.94]} />
               <meshStandardMaterial color={GRAPHITE_SKIRT} metalness={0.5} roughness={0.55} />
             </mesh>
 
             {/* Primary Pearl-Silver Sleeper Coach Shell */}
-            <mesh position={[0, 0.056, 0]} castShadow receiveShadow>
+            <mesh position={[0, 0.023, 0]} castShadow receiveShadow>
               <boxGeometry args={[BODY_W, BODY_H * 0.84, CAR_LENGTH]} />
-              <meshStandardMaterial
-                color={PEARL_BODY}
-                metalness={0.62}
-                roughness={0.24}
-              />
+              <meshStandardMaterial color={PEARL_BODY} metalness={0.62} roughness={0.24} />
             </mesh>
 
-            {/* Signature Vande Bharat Sleeper Saffron-Orange Livery Stripe */}
-            <mesh position={[0, 0.036, 0]}>
-              <boxGeometry args={[BODY_W + 0.004, 0.014, CAR_LENGTH + 0.001]} />
+            {/* Saffron-Orange Livery Stripe */}
+            <mesh position={[0, 0.015, 0]}>
+              <boxGeometry args={[BODY_W + 0.002, 0.006, CAR_LENGTH + 0.001]} />
               <meshStandardMaterial
                 color={accentColor}
                 emissive={accentColor}
-                emissiveIntensity={0.35}
+                emissiveIntensity={0.45}
                 metalness={0.38}
                 roughness={0.3}
               />
             </mesh>
 
             {/* Lower charcoal hairline stripe */}
-            <mesh position={[0, 0.026, 0]}>
-              <boxGeometry args={[BODY_W + 0.003, 0.005, CAR_LENGTH + 0.001]} />
+            <mesh position={[0, 0.011, 0]}>
+              <boxGeometry args={[BODY_W + 0.0015, 0.0022, CAR_LENGTH + 0.001]} />
               <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
             </mesh>
 
-            {/* Flush Dark Smoked Continuous Panoramic Window Ribbon */}
-            <mesh position={[0, 0.062, 0]}>
-              <boxGeometry args={[BODY_W + 0.004, 0.024, CAR_LENGTH * 0.9]} />
+            {/* Smoked Continuous Panoramic Window Ribbon */}
+            <mesh position={[0, 0.025, 0]}>
+              <boxGeometry args={[BODY_W + 0.002, 0.01, CAR_LENGTH * 0.9]} />
               <meshStandardMaterial
                 color={GLASS_TINT}
                 metalness={0.92}
@@ -232,93 +222,88 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
               />
             </mesh>
 
-            {/* Subtle soft warm recessed sleeper-berth glow inside glass */}
-            <mesh position={[0, 0.061, 0]}>
-              <boxGeometry args={[BODY_W + 0.005, 0.008, CAR_LENGTH * 0.78]} />
-              <meshBasicMaterial color="#fed7aa" transparent opacity={0.32} />
+            {/* Soft warm recessed sleeper-berth glow */}
+            <mesh position={[0, 0.025, 0]}>
+              <boxGeometry args={[BODY_W + 0.0025, 0.0032, CAR_LENGTH * 0.78]} />
+              <meshBasicMaterial color="#fed7aa" transparent opacity={0.35} />
             </mesh>
 
-            {/* Curved streamlined aerodynamic roof fairing */}
-            <mesh position={[0, 0.095, 0]}>
-              <boxGeometry args={[BODY_W * 0.86, 0.011, CAR_LENGTH * 0.99]} />
+            {/* Streamlined roof fairing */}
+            <mesh position={[0, 0.039, 0]}>
+              <boxGeometry args={[BODY_W * 0.86, 0.0048, CAR_LENGTH * 0.99]} />
               <meshStandardMaterial color={AC_ROOF} metalness={0.6} roughness={0.32} />
             </mesh>
 
             {/* Low-profile twin HVAC pods */}
-            {[-0.068, 0.068].map((rz) => (
-              <mesh key={rz} position={[0, 0.103, rz]}>
-                <boxGeometry args={[BODY_W * 0.56, 0.008, 0.068]} />
+            {[-0.03, 0.03].map((rz) => (
+              <mesh key={rz} position={[0, 0.0425, rz]}>
+                <boxGeometry args={[BODY_W * 0.56, 0.0032, 0.03]} />
                 <meshStandardMaterial color="#334155" metalness={0.5} roughness={0.45} />
               </mesh>
             ))}
 
-            {/* Rubber gangway diaphragm connecting coaches smoothly */}
+            {/* Rubber gangway diaphragm */}
             {!isTail && (
-              <mesh position={[0, 0.055, -(CAR_LENGTH / 2 + CAR_GAP / 2)]}>
-                <boxGeometry args={[BODY_W * 0.82, BODY_H * 0.72, CAR_GAP + 0.004]} />
+              <mesh position={[0, 0.022, -(CAR_LENGTH / 2 + CAR_GAP / 2)]}>
+                <boxGeometry args={[BODY_W * 0.82, BODY_H * 0.72, CAR_GAP + 0.002]} />
                 <meshStandardMaterial color="#0b1120" roughness={0.9} metalness={0.1} />
               </mesh>
             )}
 
             {/* Streamlined Single-Arm Pantograph on car 1 */}
             {hasPantograph && (
-              <group position={[0, 0.104, 0]}>
-                <mesh position={[0, 0.01, -0.012]} rotation={[0.45, 0, 0]}>
-                  <boxGeometry args={[0.006, 0.032, 0.006]} />
+              <group position={[0, 0.043, 0]}>
+                <mesh position={[0, 0.0045, -0.005]} rotation={[0.45, 0, 0]}>
+                  <boxGeometry args={[0.0026, 0.013, 0.0026]} />
                   <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.2} />
                 </mesh>
-                <mesh position={[0, 0.026, 0.008]} rotation={[-0.45, 0, 0]}>
-                  <boxGeometry args={[0.006, 0.032, 0.006]} />
+                <mesh position={[0, 0.011, 0.0035]} rotation={[-0.45, 0, 0]}>
+                  <boxGeometry args={[0.0026, 0.013, 0.0026]} />
                   <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
                 </mesh>
-                <mesh position={[0, 0.038, 0.018]}>
-                  <boxGeometry args={[0.068, 0.004, 0.007]} />
+                <mesh position={[0, 0.016, 0.008]}>
+                  <boxGeometry args={[0.028, 0.002, 0.003]} />
                   <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.15} />
                 </mesh>
               </group>
             )}
 
-            {/* Aerodynamic Sculpted Bullet Nose for Lead (+Z) & Tail (-Z) Motor Cars */}
+            {/* Subtle top locator dot ONLY on lead car so tiny train stays easy to spot from space */}
+            {isLead && (
+              <mesh position={[0, 0.055, 0]}>
+                <sphereGeometry args={[0.022, 8, 8]} />
+                <meshBasicMaterial color={accentColor} toneMapped={false} />
+              </mesh>
+            )}
+
+            {/* Aerodynamic Bullet Nose for Lead (+Z) & Tail (-Z) Motor Cars */}
             {isEndCar && (
               <group
-                position={[0, 0.056, isLead ? CAR_LENGTH / 2 - 0.004 : -(CAR_LENGTH / 2 - 0.004)]}
+                position={[0, 0.023, isLead ? CAR_LENGTH / 2 - 0.002 : -(CAR_LENGTH / 2 - 0.002)]}
                 rotation={[0, isLead ? 0 : Math.PI, 0]}
               >
-                {/* Sculpted Pearl-Titanium Nose Cone */}
                 <mesh geometry={noseGeom} castShadow>
-                  <meshStandardMaterial
-                    color={PEARL_BODY}
-                    metalness={0.65}
-                    roughness={0.2}
-                  />
+                  <meshStandardMaterial color={PEARL_BODY} metalness={0.65} roughness={0.2} />
                 </mesh>
-
-                {/* Saffron aero fairing cheek stripe */}
-                <mesh position={[0, -0.012, 0.045]} rotation={[0.16, 0, 0]}>
-                  <boxGeometry args={[BODY_W * 0.78, 0.013, 0.072]} />
+                <mesh position={[0, -0.005, 0.019]} rotation={[0.16, 0, 0]}>
+                  <boxGeometry args={[BODY_W * 0.78, 0.0055, 0.032]} />
                   <meshStandardMaterial
                     color={accentColor}
                     emissive={accentColor}
-                    emissiveIntensity={0.42}
+                    emissiveIntensity={0.45}
                     metalness={0.4}
                     roughness={0.28}
                   />
                 </mesh>
-
-                {/* Smoked wrap-around aerodynamic cockpit visor */}
-                <mesh position={[0, 0.018, 0.044]} rotation={[0.42, 0, 0]}>
-                  <boxGeometry args={[BODY_W * 0.74, 0.022, 0.058]} />
-                  <meshStandardMaterial
-                    color="#020617"
-                    metalness={0.95}
-                    roughness={0.05}
-                  />
+                <mesh position={[0, 0.0075, 0.019]} rotation={[0.42, 0, 0]}>
+                  <boxGeometry args={[BODY_W * 0.74, 0.009, 0.025]} />
+                  <meshStandardMaterial color="#020617" metalness={0.95} roughness={0.05} />
                 </mesh>
 
-                {/* Crisp Dual LED Headlamps (Lead) or Ruby Tail Lamps (Tail) */}
-                {[-0.026, 0.026].map((lx) => (
-                  <mesh key={lx} position={[lx, -0.008, 0.112]}>
-                    <sphereGeometry args={[0.0085, 8, 8]} />
+                {/* Crisp dual LED headlamps / tail lamps */}
+                {[-0.011, 0.011].map((lx) => (
+                  <mesh key={lx} position={[lx, -0.003, 0.048]}>
+                    <sphereGeometry args={[0.0038, 8, 8]} />
                     <meshBasicMaterial
                       color={isLead ? '#fffbeb' : '#ff2d55'}
                       toneMapped={false}
@@ -326,11 +311,10 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
                   </mesh>
                 ))}
 
-                {/* Delicate LED headlight beam on lead car only */}
                 {isLead && (
                   <>
-                    <mesh position={[0, -0.02, 0.34]} rotation={[-Math.PI / 2, 0, 0]}>
-                      <coneGeometry args={[0.11, 0.44, 14, 1, true]} />
+                    <mesh position={[0, -0.008, 0.145]} rotation={[-Math.PI / 2, 0, 0]}>
+                      <coneGeometry args={[0.045, 0.19, 12, 1, true]} />
                       <meshBasicMaterial
                         color="#fef3c7"
                         transparent
@@ -341,9 +325,9 @@ export const MovingTrain3D: React.FC<MovingTrain3DProps> = ({
                     </mesh>
                     <pointLight
                       color="#fff7ed"
-                      intensity={1.1}
-                      distance={2.0}
-                      position={[0, 0.08, 0.14]}
+                      intensity={0.6}
+                      distance={1.0}
+                      position={[0, 0.04, 0.06]}
                     />
                   </>
                 )}

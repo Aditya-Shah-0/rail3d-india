@@ -62,8 +62,8 @@ export const TrainRoute3D: React.FC<TrainRoute3DProps> = ({
     const totalLen = c.getLength();
     const segs = Math.min(280, Math.max(80, Math.floor(totalLen * 10)));
 
-    const baseTube = new THREE.TubeGeometry(c, segs, 0.044, 8, false);
-    const upcomingTube = new THREE.TubeGeometry(c, segs, 0.02, 8, false);
+    const baseTube = new THREE.TubeGeometry(c, segs, 0.018, 8, false);
+    const upcomingTube = new THREE.TubeGeometry(c, segs, 0.0085, 8, false);
 
     // Sample curve points once for fast nearest-tangent lookup per station
     const samples = c.getPoints(200);
@@ -180,7 +180,7 @@ export const TrainRoute3D: React.FC<TrainRoute3DProps> = ({
 
       {/* Railroad cross-tie sleepers */}
       <instancedMesh ref={sleepersRef} args={[undefined, undefined, sleeperCount]}>
-        <boxGeometry args={[0.145, 0.014, 0.026]} />
+        <boxGeometry args={[0.06, 0.007, 0.012]} />
         <meshStandardMaterial color="#334155" roughness={0.7} metalness={0.4} />
       </instancedMesh>
 
