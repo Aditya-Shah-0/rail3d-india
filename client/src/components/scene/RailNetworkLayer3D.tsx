@@ -43,7 +43,6 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
   const trunkMatRef = useRef<THREE.LineBasicMaterial>(null);
   const tier2PtsRef = useRef<THREE.PointsMaterial>(null);
   const tier3PtsRef = useRef<THREE.PointsMaterial>(null);
-  const tier4PtsRef = useRef<THREE.PointsMaterial>(null);
 
   const [visibleLabels, setVisibleLabels] = useState<IndexedStation[]>([]);
   const [altLevel, setAltLevel] = useState<number>(30);
@@ -78,24 +77,23 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
     return { trunkGeom: tG, branchGeom: bG };
   }, [edges]);
 
-  // Index stations & split into tier-grouped GPU Points geometries for instant 60fps dots
-  const { indexedStations, tier1Geom, tier2Geom, tier3Geom, tier4Geom } = useMemo(() => {
+  // Index stations & split into 3-tier GPU Points geometries (1=Hub, 2=City/Metro, 3=Local/Halt)
+  const { indexedStations, tier1Geom, tier2Geom, tier3Geom } = useMemo(() => {
     const t1: number[] = [];
     const t2: number[] = [];
     const t3: number[] = [];
-    const t4: number[] = [];
     const list: IndexedStation[] = [];
 
     for (let i = 0; i < stations.length; i++) {
-      const [code, name, lon, lat, state, tier] = stations[i];
+      const [code, name, lon, lat, state, rawTier] = stations[i];
+      const tier = rawTier <= 1 ? 1 : rawTier === 2 ? 2 : 3;
       const [x, z] = lonLatToWorld(lon, lat);
       const y = NET_Y + 0.025;
       if (tier === 1) t1.push(x, y + 0.015, z);
       else if (tier === 2) t2.push(x, y + 0.01, z);
-      else if (tier === 3) t3.push(x, y + 0.005, z);
-      else t4.push(x, y, z);
+      else t3.push(x, y, z);
 
-      if (tier <= 3) {
+      if (tier <= 2) {
         list.push({ code, name, state, tier, x, y: y + 0.03, z });
       }
     }
@@ -111,7 +109,6 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
       tier1Geom: mkPts(t1),
       tier2Geom: mkPts(t2),
       tier3Geom: mkPts(t3),
-      tier4Geom: mkPts(t4),
     };
   }, [stations]);
 
@@ -162,13 +159,10 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
       branchMatRef.current.opacity = THREE.MathUtils.clamp((26 - alt) / 22, 0.14, 0.45) * baseDim;
     }
     if (tier2PtsRef.current) {
-      tier2PtsRef.current.opacity = THREE.MathUtils.clamp((28 - alt) / 10, 0.18, 0.88) * baseDim;
+      tier2PtsRef.current.opacity = THREE.MathUtils.clamp((26 - alt) / 10, 0.14, 0.88) * baseDim;
     }
     if (tier3PtsRef.current) {
-      tier3PtsRef.current.opacity = THREE.MathUtils.clamp((18 - alt) / 7, 0.0, 0.82) * baseDim;
-    }
-    if (tier4PtsRef.current) {
-      tier4PtsRef.current.opacity = THREE.MathUtils.clamp((10.5 - alt) / 4.5, 0.0, 0.72) * baseDim;
+      tier3PtsRef.current.opacity = THREE.MathUtils.clamp((13 - alt) / 5.5, 0.0, 0.72) * baseDim;
     }
 
     const now = performance.now();
@@ -179,25 +173,27 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
     const ray = new THREE.Ray(camera.position, camTargetDir);
     const hitPt = ray.intersectPlane(groundPlane, camHit) || camera.position;
 
-    // Google Maps-style zoom tiering (small halts appear when zoomed in close!)
-    const maxTier = alt < 6.2 ? 4 : alt < 12 ? 3 : alt < 21 ? 2 : 1;
-    const maxRadius = alt < 5.5 ? 4.8 : alt < 11 ? 8.5 : alt < 20 ? 15 : 42;
-    const maxLabels = dimmed ? 8 : alt < 6 ? 24 : alt < 12 ? 22 : alt < 22 ? 18 : 14;
+    // 3-Tier Google Maps-style Zoom Hierarchy:
+    //   Low zoom (India view, alt >= 19)  -> Tier 1 zonal hubs (Delhi, Mumbai, Howrah, Guwahati, Dibrugarh)
+    //   Med zoom (city view, alt 9..19)   -> Tier 2 metro stations (Kolkata -> Sealdah, Chitpur, Shalimar)
+    //   High zoom (local view, alt < 9)   -> Tier 3 halt/village stations (Chabua, Margherita, etc.)
+    const maxTier = alt < 9 ? 3 : alt < 19 ? 2 : 1;
+    const maxRadius = alt < 5.5 ? 4.8 : alt < 10 ? 7.5 : alt < 19 ? 15 : 44;
+    const maxLabels = dimmed ? 8 : alt < 6 ? 26 : alt < 11 ? 22 : alt < 19 ? 18 : 16;
     const minSpacingSq =
-      alt < 5.5 ? 0.55 * 0.55 : alt < 11 ? 1.05 * 1.05 : alt < 20 ? 1.85 * 1.85 : 3.2 * 3.2;
+      alt < 5.5 ? 0.48 * 0.48 : alt < 10 ? 0.95 * 0.95 : alt < 19 ? 1.65 * 1.65 : 2.8 * 2.8;
 
-    // Trigger MongoDB Atlas spatial bounding-box fetch for medium & small stations
-    if (alt < 12.5 && !dimmed) {
+    // Fetch exact viewport Tier-2/Tier-3 stations from MongoDB Atlas when zoomed into city/local view
+    if (alt < 12 && !dimmed) {
       fetchViewportStations(hitPt.x, hitPt.z, maxRadius + 1.5, maxTier);
     }
 
-    // Merge MongoDB viewport stations (small/medium/major/mega) with local top-tier hubs
     const poolMap = new Map<string, IndexedStation>();
     for (let i = 0; i < indexedStations.length; i++) {
       const s = indexedStations[i];
-      if (s.tier <= Math.min(3, maxTier)) poolMap.set(s.code, s);
+      if (s.tier <= Math.min(2, maxTier)) poolMap.set(s.code, s);
     }
-    if (alt < 12.5) {
+    if (alt < 12) {
       for (let i = 0; i < mongoStationsRef.current.length; i++) {
         const s = mongoStationsRef.current[i];
         if (s.tier <= maxTier) poolMap.set(s.code, s);
@@ -257,26 +253,15 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
         />
       </lineSegments>
 
-      {/* Exact-Coordinate Station Nodes (all 8,697 Indian stations from MongoDB/DataMeet!) */}
-      <points geometry={tier4Geom}>
-        <pointsMaterial
-          ref={tier4PtsRef}
-          color="#64748b"
-          size={0.072}
-          sizeAttenuation
-          transparent
-          opacity={0}
-          depthWrite={false}
-        />
-      </points>
+      {/* Exact-Coordinate 3-Tier Station Nodes (all 8,697 Indian stations!) */}
       <points geometry={tier3Geom}>
         <pointsMaterial
           ref={tier3PtsRef}
-          color="#7dd3fc"
-          size={0.105}
+          color="#64748b"
+          size={0.08}
           sizeAttenuation
           transparent
-          opacity={0.15}
+          opacity={0}
           depthWrite={false}
         />
       </points>
@@ -284,10 +269,10 @@ export const RailNetworkLayer3D: React.FC<RailNetworkLayer3DProps> = ({
         <pointsMaterial
           ref={tier2PtsRef}
           color="#93c5fd"
-          size={0.145}
+          size={0.14}
           sizeAttenuation
           transparent
-          opacity={0.55}
+          opacity={0.45}
           depthWrite={false}
         />
       </points>

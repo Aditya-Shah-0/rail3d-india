@@ -19,6 +19,7 @@ import { Scene3D, type CameraMode } from './components/scene/Scene3D';
 import { Sidebar } from './components/Sidebar';
 import { LiveHUD } from './components/LiveHUD';
 import { HoverTooltip } from './components/HoverTooltip';
+import { AdminMetricsOverlay } from './components/AdminMetricsOverlay';
 
 function deriveTelemetryFromProgress(
   train: TrainDetail,
@@ -418,6 +419,9 @@ export const App: React.FC = () => {
 
       {/* Floating Cursor Hover Card (above cursor when hovering moving train or station) */}
       <HoverTooltip hover={hoverInfo} />
+
+      {/* Admin / Debug Cache & Progressive Enrichment Metrics Overlay */}
+      <AdminMetricsOverlay sidebarOpen={sidebarOpen} />
 
       {/* Collapsible Dark Sidebar (Fold / Unfold) */}
       <Sidebar
